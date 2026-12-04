@@ -185,7 +185,7 @@ export function Graph() {
           })}
       </g>
 
-      <g onClick={() => view !== 'brain' && openBrain()} className={view !== 'brain' ? 'brain-hit' : undefined}>
+      <g onClick={(e) => { if (view !== 'brain') { e.stopPropagation(); openBrain() } }} className={view !== 'brain' ? 'brain-hit' : undefined}>
         <Brain x={L.brain.x} y={L.brain.y} r={L.brain.r} interactive={view === 'brain'} />
       </g>
 

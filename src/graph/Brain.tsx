@@ -1,6 +1,7 @@
 // El cerebro: una esfera de notas dibujadas como flechas de Forth, girando, con sus enlaces.
 // Se anima con refs dentro de requestAnimationFrame para no re-renderizar React en cada cuadro.
 import { useEffect, useMemo, useRef } from 'react'
+import type { MouseEvent as RMouseEvent, PointerEvent as RPointerEvent } from 'react'
 import { DOMAINS, DOMAIN_BY_ID, NOTES, NOTE_BY_ID } from '../data/brain'
 import { MEMBER_BY_ID } from '../data/org'
 import { useStore } from '../store'
@@ -88,21 +89,84 @@ export function Brain({ x, y, r, interactive }: { x: number; y: number; r: numbe
   const focusRef = useRef(focusId)
   focusRef.current = focusId
 
+  // Giro con el mouse o el dedo; vx/vy guardan la inercia al soltar
+  const spin = useRef({ rot: 0.6, tilt: -0.32, vx: 0, vy: 0, down: false, moved: 0, lx: 0, ly: 0, lt: 0 })
+
+  const onPointerDown = (e: RPointerEvent) => {
+    if (e.button !== 0) return
+    const s = spin.current
+    s.down = true
+    s.moved = 0
+    s.lx = e.clientX
+    s.ly = e.clientY
+    s.lt = performance.now()
+    s.vx = 0
+    s.vy = 0
+    document.body.classList.add('is-spinning')
+    // Radio de la esfera en pantalla, para que arrastrar se sienta como tomarla
+    const box = ringRef.current?.getBoundingClientRect()
+    const px = box ? Math.max(40, box.width / 2) : 120
+    const move = (ev: PointerEvent) => {
+      const now = performance.now()
+      const dx = ev.clientX - s.lx
+      const dy = ev.clientY - s.ly
+      s.moved += Math.abs(dx) + Math.abs(dy)
+      s.rot += dx / px
+      s.tilt = Math.max(-1.25, Math.min(1.25, s.tilt - dy / px))
+      const dt = Math.max(0.008, (now - s.lt) / 1000)
+      s.vx = dx / px / dt
+      s.vy = -dy / px / dt
+      s.lx = ev.clientX
+      s.ly = ev.clientY
+      s.lt = now
+    }
+    const up = () => {
+      s.down = false
+      // Si la última muestra es vieja, el usuario soltó quieto: sin inercia
+      if (performance.now() - s.lt > 80) {
+        s.vx = 0
+        s.vy = 0
+      }
+      document.body.classList.remove('is-spinning')
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      window.removeEventListener('pointercancel', up)
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+    window.addEventListener('pointercancel', up)
+  }
+
+  // Un arrastre no cuenta como clic (no abre el cerebro ni la nota)
+  const onClickCapture = (e: RMouseEvent) => {
+    if (spin.current.moved > 5) {
+      e.stopPropagation()
+      e.preventDefault()
+    }
+  }
+
   useEffect(() => {
     let raf = 0
-    let rot = 0.6
     let last = performance.now()
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    const tilt = -0.32
-    const ct = Math.cos(tilt)
-    const st = Math.sin(tilt)
     const proj = new Float32Array(NOTES.length * 3)
+    const s = spin.current
 
     const tick = (now: number) => {
       const dt = Math.min(0.05, (now - last) / 1000)
       last = now
       const { x: cx, y: cy, r } = geo.current
-      if (!reduced) rot += dt * (r > 150 ? 0.07 : 0.16)
+      if (!s.down) {
+        s.rot += s.vx * dt
+        s.tilt = Math.max(-1.25, Math.min(1.25, s.tilt + s.vy * dt))
+        const decay = Math.exp(-dt * 2.6)
+        s.vx *= decay
+        s.vy *= decay
+        if (!reduced) s.rot += dt * (r > 150 ? 0.07 : 0.16)
+      }
+      const rot = s.rot
+      const ct = Math.cos(s.tilt)
+      const st = Math.sin(s.tilt)
       const cr = Math.cos(rot)
       const sr = Math.sin(rot)
       const P = (v: V3) => {
@@ -181,7 +245,7 @@ export function Brain({ x, y, r, interactive }: { x: number; y: number; r: numbe
   }, [])
 
   return (
-    <g className={`brain${interactive ? ' is-open' : ''}`}>
+    <g className={`brain${interactive ? ' is-open' : ''}`} onPointerDown={onPointerDown} onClickCapture={onClickCapture}>
       <circle ref={glowRef} fill="url(#brainGlow)" className="brain__glow" />
       <circle ref={ringRef} className="brain__ring" />
       <g className="brain__links">

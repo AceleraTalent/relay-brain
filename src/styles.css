@@ -540,10 +540,28 @@ kbd {
   cursor: pointer;
 }
 
+/* La esfera se toma y se gira; el halo no captura el puntero */
+.brain {
+  cursor: grab;
+  touch-action: none;
+}
+
+.brain__glow,
+.brain__labels {
+  pointer-events: none;
+}
+
 .brain__ring {
   fill: none;
   stroke: rgba(176, 229, 238, 0.22);
   stroke-width: 1;
+  pointer-events: all;
+}
+
+body.is-spinning,
+body.is-spinning * {
+  cursor: grabbing !important;
+  user-select: none;
 }
 
 .brain__links line {
